@@ -4,17 +4,29 @@ namespace EntityViewer;
 
 public class SpriteEntity
 {
-    [JsonPropertyName("id")]
-    public string Id { get; set; } = string.Empty;
+    [JsonPropertyName("type")]
+    public string Type { get; set; } = "player"; // Default
 
-    [JsonPropertyName("label")]
-    public string Label { get; set; } = string.Empty;
+    [JsonPropertyName("name")]
+    public string Name { get; set; } = string.Empty;
+
+    [JsonPropertyName("displayName")]
+    public string DisplayName { get; set; } = string.Empty;
+
+    [JsonPropertyName("progress")]
+    public float Progress { get; set; } = 0f;
 
     [JsonPropertyName("x")]
     public float X { get; set; }
 
     [JsonPropertyName("y")]
     public float Y { get; set; }
+
+    [JsonPropertyName("headY")]
+    public float HeadY { get; set; }
+
+    [JsonPropertyName("footY")]
+    public float FootY { get; set; }
 
     [JsonPropertyName("distance")]
     public float Distance { get; set; }
@@ -34,8 +46,6 @@ public class SpriteEntity
     [JsonPropertyName("b")]
     public int B { get; set; } = 255;
 
-    [JsonPropertyName("team")]
-    public string Team { get; set; } = string.Empty;
-
-    
+    [JsonPropertyName("sameTeam")]
+    public bool SameTeam { get; set; }
 }

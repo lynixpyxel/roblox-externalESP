@@ -6,23 +6,15 @@ namespace EntityViewer;
 
 public class OverlayForm : Form
 {
-    // ---- Entity store ----
     private readonly List<SpriteEntity> _entities = new();
     private readonly object _lock = new();
     private readonly NotifyIcon _tray;
 
-    // ---- Timeout / auto-clear ----
     private readonly System.Windows.Forms.Timer _timeoutTimer;
     private DateTime _lastUpdateUtc = DateTime.MinValue;
-    private const int DataTimeoutMs = 500;   // 0.5 s tanpa data → clear
+    private const int DataTimeoutMs = 2000; // 2 detik sebelum data hilang
 
-    // ---- Distance-based sizing ----
-    private const float ReferenceDistance = 20f;    // stud
-    private const float ReferenceHeight   = 120f;   // px tinggi box pada RefDistance
-    private const float MinBoxHeight      = 8f;
-    private const float MaxBoxHeight      = 500f;
-    private const float BoxAspect         = 0.5f;   // width = height * 0.5
-    private const float YOffset = 35f;
+    private const float BoxAspect = 0.45f;
 
     public OverlayForm()
     {
@@ -49,7 +41,6 @@ public class OverlayForm : Form
 
         KeyDown += (_, e) => { if (e.KeyCode == Keys.Escape) Close(); };
 
-        // Timer untuk auto-clear
         _timeoutTimer = new System.Windows.Forms.Timer { Interval = 100 };
         _timeoutTimer.Tick += (_, _) => CheckDataTimeout();
         _timeoutTimer.Start();
@@ -79,14 +70,9 @@ public class OverlayForm : Form
         try
         {
             int ok = Native.SetWindowDisplayAffinity(Handle, Native.WDA_EXCLUDEFROMCAPTURE);
-            Debug.WriteLine(ok != 0
-                ? "[Overlay] Streamproof aktif."
-                : $"[Overlay] Streamproof gagal. err={Marshal.GetLastWin32Error()}");
+            Debug.WriteLine(ok != 0 ? "[Overlay] Streamproof aktif." : "[Overlay] Streamproof gagal.");
         }
-        catch (Exception ex)
-        {
-            Debug.WriteLine($"[Overlay] Streamproof exception: {ex.Message}");
-        }
+        catch { }
     }
 
     protected override void OnFormClosed(FormClosedEventArgs e)
@@ -98,7 +84,6 @@ public class OverlayForm : Form
         base.OnFormClosed(e);
     }
 
-    // ==== Data entry point (dipanggil dari HTTP thread) ====
     public void UpdateEntities(List<SpriteEntity> newList)
     {
         lock (_lock)
@@ -107,11 +92,9 @@ public class OverlayForm : Form
             _entities.AddRange(newList);
         }
         _lastUpdateUtc = DateTime.UtcNow;
-
         InvalidateSafe();
     }
 
-    // ==== Auto-clear kalau data berhenti ====
     private void CheckDataTimeout()
     {
         if (_lastUpdateUtc == DateTime.MinValue) return;
@@ -135,24 +118,26 @@ public class OverlayForm : Form
         if (IsHandleCreated && !IsDisposed)
         {
             try { BeginInvoke((Action)Invalidate); }
-            catch { /* form sudah tutup */ }
+            catch { }
         }
     }
 
-    // ==== Rendering ====
     protected override void OnPaint(PaintEventArgs e)
     {
         base.OnPaint(e);
+
         var g = e.Graphics;
         g.SmoothingMode = SmoothingMode.AntiAlias;
 
         List<SpriteEntity> snap;
-        lock (_lock) { snap = new List<SpriteEntity>(_entities); }
+        lock (_lock)
+        {
+            snap = new List<SpriteEntity>(_entities);
+        }
 
-        // Catatan: pakai near-black (1,1,1) — karena hitam murni = tembus (TransparencyKey)
-        using var outlinePen  = new Pen(Color.FromArgb(1, 1, 1), 3);
-        using var labelShadow = new SolidBrush(Color.FromArgb(1, 1, 1));
-        using var hpTrack     = new SolidBrush(Color.FromArgb(180, 1, 1, 1));
+        using var outlinePen  = new Pen(Color.FromArgb(150, 0, 0, 0), 2);
+        using var labelShadow = new SolidBrush(Color.FromArgb(200, 0, 0, 0));
+        using var hpTrack     = new SolidBrush(Color.FromArgb(180, 30, 30, 30));
 
         foreach (var en in snap)
         {
@@ -161,46 +146,80 @@ public class OverlayForm : Form
                 Math.Clamp(en.G, 0, 255),
                 Math.Clamp(en.B, 0, 255));
 
-            // ---- Ukuran box berdasarkan distance ----
-            float h = Math.Clamp(
-                ReferenceHeight * (ReferenceDistance / Math.Max(1f, en.Distance)),
-                MinBoxHeight, MaxBoxHeight);
+            // ==========================================
+            // 1. RENDERING UNTUK GENERATOR
+            // ==========================================
+            if (en.Type != null && en.Type.ToLower() == "generator")
+            {
+                float boxWidth = 90f;
+                float boxHeight = 24f;
+                float left = en.X - (boxWidth / 2f);
+                float top = en.Y - (boxHeight / 2f);
+
+                using var genPen = new Pen(color, 2f);
+                
+                // Kotak luar
+                g.DrawRectangle(outlinePen, left - 1, top - 1, boxWidth + 2, boxHeight + 2);
+                // Kotak dalam
+                g.DrawRectangle(genPen, left, top, boxWidth, boxHeight);
+
+                // Teks Persentase
+                string text = $"{en.Progress:F0}%";
+                using var genFont = new Font("Consolas", 12f, FontStyle.Bold);
+                var ts = g.MeasureString(text, genFont);
+                var tp = new PointF(en.X - ts.Width / 2f, en.Y - ts.Height / 2f);
+
+                // Warna Teks Dinamis
+                Color textColor = en.Progress <= 20 ? Color.LimeGreen :
+                                  en.Progress <= 60 ? Color.Yellow :
+                                  Color.Red;
+                using var textBrush = new SolidBrush(textColor);
+
+                g.DrawString(text, genFont, labelShadow, tp.X + 1, tp.Y + 1);
+                g.DrawString(text, genFont, textBrush, tp);
+
+                continue; // Lanjut ke objek berikutnya, skip logika Player
+            }
+
+            // ==========================================
+            // 2. RENDERING UNTUK PLAYER
+            // ==========================================
+            float pTop    = en.HeadY;
+            float pBottom = en.FootY;
+            float h      = pBottom - pTop;
+
+            h = Math.Clamp(h, 8f, 1000f);
             float w = h * BoxAspect;
+            float centerX = en.X;
+            float leftP = centerX - w / 2f;
 
-            float centerY = en.Y + YOffset;
-            float left = en.X - w / 2f;
-            float top  = centerY - h / 2f;
-
-            using var pen   = new Pen(color, Math.Max(1f, h * 0.02f)); // outline ikut scale
+            using var pen = new Pen(color, Math.Max(1f, h * 0.02f));
             using var brush = new SolidBrush(color);
 
-            // 1. Bounding box
-            g.DrawRectangle(outlinePen, left - 1, top - 1, w + 2, h + 2);
-            g.DrawRectangle(pen,        left,     top,     w,     h);
+            // Bounding box
+            g.DrawRectangle(outlinePen, leftP - 1, pTop - 1, w + 2, h + 2);
+            g.DrawRectangle(pen, leftP, pTop, w, h);
 
-            // 2. Health bar vertikal (kiri box, ikut scale)
-            float barW     = Math.Max(2f, h * 0.06f);
-            float barGap   = Math.Max(2f, h * 0.10f);
-            float ratio    = en.MaxHealth > 0
-                             ? Math.Clamp(en.Health / en.MaxHealth, 0f, 1f) : 0f;
-            float hpFillH  = h * ratio;
-            var   hpColor  = ratio < 0.3f ? Color.Red : Color.LimeGreen;
-
+            // Health bar
+            float barW = Math.Max(2f, h * 0.06f);
+            float barGap = Math.Max(2f, h * 0.10f);
+            float ratio = en.MaxHealth > 0 ? Math.Clamp(en.Health / en.MaxHealth, 0f, 1f) : 0f;
+            float hpFillH = h * ratio;
+            var hpColor = ratio < 0.3f ? Color.Red : Color.LimeGreen;
             using var hpFill = new SolidBrush(hpColor);
-            g.FillRectangle(hpTrack, left - barW - barGap, top,     barW, h);
-            g.FillRectangle(hpFill,  left - barW - barGap + 1, top + (h - hpFillH),
-                                     Math.Max(1f, barW - 2), hpFillH);
+            float barX = leftP - barW - barGap;
 
-            // 3. Label — sembunyikan kalau box terlalu kecil biar tidak numpuk
+            g.FillRectangle(hpTrack, barX, pTop, barW, h);
+            g.FillRectangle(hpFill, barX + 1, pTop + (h - hpFillH), Math.Max(1f, barW - 2), hpFillH);
+
+            // Label Player
             if (h >= 24f)
             {
-                // Ukuran font mengikuti skala box, tapi di-clamp biar tetap terbaca
                 float fontSize = Math.Clamp(h * 0.10f, 7f, 12f);
                 using var labelFont = new Font("Consolas", fontSize, FontStyle.Bold);
-
-                string text = $"{en.Label} [{en.Distance:F0}m]";
+                string text = $"{en.DisplayName} [{en.Distance:F0}m]";
                 var ts = g.MeasureString(text, labelFont);
-                var tp = new PointF(en.X - ts.Width / 2f, top - ts.Height - 4);
+                var tp = new PointF(centerX - ts.Width / 2f, pTop - ts.Height - 4);
 
                 g.DrawString(text, labelFont, labelShadow, tp.X + 1, tp.Y + 1);
                 g.DrawString(text, labelFont, brush, tp);
@@ -208,7 +227,6 @@ public class OverlayForm : Form
         }
 
         using var hintFont = new Font("Segoe UI", 8);
-        g.DrawString("Entity 2D Viewer — right-click tray icon untuk keluar",
-                     hintFont, Brushes.Gray, 8, 8);
+        g.DrawString("Entity 2D Viewer — right-click tray icon untuk keluar", hintFont, Brushes.Gray, 8, 8);
     }
 }

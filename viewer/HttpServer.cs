@@ -28,19 +28,16 @@ public sealed class HttpServer
         try
         {
             _listener.Start();
+            Console.WriteLine($"[HTTP] Server berjalan di http://127.0.0.1:{_port}/");
         }
         catch (HttpListenerException ex)
         {
-            MessageBox.Show(
-                $"Tidak bisa bind ke port {_port}: {ex.Message}\n\n" +
-                $"Kemungkinan port sudah dipakai aplikasi lain.",
-                "HTTP Server Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            MessageBox.Show($"Tidak bisa bind ke port {_port}: {ex.Message}", "Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
             return;
         }
 
         var t = new Thread(Loop) { IsBackground = true, Name = "HttpServerLoop" };
         t.Start();
-        Debug.WriteLine($"[HTTP] Listening on http://127.0.0.1:{_port}/");
     }
 
     public void Stop()
@@ -55,7 +52,7 @@ public sealed class HttpServer
         {
             HttpListenerContext ctx;
             try { ctx = _listener.GetContext(); }
-            catch { break; } // listener di-stop
+            catch { break; } 
 
             try
             {
@@ -63,7 +60,7 @@ public sealed class HttpServer
             }
             catch (Exception ex)
             {
-                Debug.WriteLine($"[HTTP] Handler error: {ex.Message}");
+                Console.WriteLine($"[HTTP] Handler error: {ex.Message}");
             }
             finally
             {
@@ -75,8 +72,6 @@ public sealed class HttpServer
     private void Handle(HttpListenerContext ctx)
     {
         var req = ctx.Request;
-
-        // Selalu balas 200 walau data salah, biar producer tidak nge-block
         ctx.Response.StatusCode = 200;
         ctx.Response.ContentType = "text/plain";
 
@@ -97,11 +92,22 @@ public sealed class HttpServer
         {
             var list = JsonSerializer.Deserialize<List<SpriteEntity>>(body, JsonOpts);
             if (list != null)
+            {
                 _target.UpdateEntities(list);
+                
+                // LOGGING UNTUK MEMASTIKAN DATA MASUK
+                int playerCount = list.FindAll(x => x.Type == "player").Count;
+                int genCount = list.FindAll(x => x.Type == "generator").Count;
+                
+                if (genCount > 0) 
+                {
+                    Console.WriteLine($"[HTTP] Diterima: {playerCount} Player, {genCount} Generator.");
+                }
+            }
         }
         catch (JsonException ex)
         {
-            Debug.WriteLine($"[HTTP] Bad JSON: {ex.Message}");
+            Console.WriteLine($"[HTTP] Bad JSON: {ex.Message}");
         }
 
         Write(ctx, "OK");

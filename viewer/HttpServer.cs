@@ -32,7 +32,8 @@ public sealed class HttpServer
         }
         catch (HttpListenerException ex)
         {
-            MessageBox.Show($"Tidak bisa bind ke port {_port}: {ex.Message}", "Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            MessageBox.Show($"Tidak bisa bind ke port {_port}: {ex.Message}", "Error",
+                            MessageBoxButtons.OK, MessageBoxIcon.Error);
             return;
         }
 
@@ -52,12 +53,9 @@ public sealed class HttpServer
         {
             HttpListenerContext ctx;
             try { ctx = _listener.GetContext(); }
-            catch { break; } 
+            catch { break; }
 
-            try
-            {
-                Handle(ctx);
-            }
+            try { Handle(ctx); }
             catch (Exception ex)
             {
                 Console.WriteLine($"[HTTP] Handler error: {ex.Message}");
@@ -69,23 +67,27 @@ public sealed class HttpServer
         }
     }
 
+    // ===== ROUTER =====
     private void Handle(HttpListenerContext ctx)
     {
-        var req = ctx.Request;
-        ctx.Response.StatusCode = 200;
+        var req  = ctx.Request;
+        var path = req.Url?.AbsolutePath.ToLowerInvariant() ?? "";
+        bool isPost = req.HttpMethod.Equals("POST", StringComparison.OrdinalIgnoreCase);
+
         ctx.Response.ContentType = "text/plain";
 
-        bool isPost   = req.HttpMethod.Equals("POST", StringComparison.OrdinalIgnoreCase);
-        bool isEntity = req.Url?.AbsolutePath.Equals("/entities", StringComparison.OrdinalIgnoreCase) == true;
+        if (isPost && path == "/entities") { HandleEntities(ctx); return; }
+        if (isPost && path == "/killer")   { HandleKiller(ctx);   return; }
 
-        if (!isPost || !isEntity)
-        {
-            Write(ctx, "Not Found");
-            return;
-        }
+        ctx.Response.StatusCode = 404;
+        Write(ctx, "Not Found");
+    }
 
+    // ===== /entities =====
+    private void HandleEntities(HttpListenerContext ctx)
+    {
         string body;
-        using (var reader = new StreamReader(req.InputStream, req.ContentEncoding))
+        using (var reader = new StreamReader(ctx.Request.InputStream, ctx.Request.ContentEncoding))
             body = reader.ReadToEnd();
 
         try
@@ -94,20 +96,40 @@ public sealed class HttpServer
             if (list != null)
             {
                 _target.UpdateEntities(list);
-                
-                // LOGGING UNTUK MEMASTIKAN DATA MASUK
-                int playerCount = list.FindAll(x => x.Type == "player").Count;
-                int genCount = list.FindAll(x => x.Type == "generator").Count;
-                
-                if (genCount > 0) 
-                {
-                    Console.WriteLine($"[HTTP] Diterima: {playerCount} Player, {genCount} Generator.");
-                }
+
+                int players = list.FindAll(x => x.Type == "player").Count;
+                int gens    = list.FindAll(x => x.Type == "generator").Count;
+                if (gens > 0)
+                    Console.WriteLine($"[HTTP] Diterima: {players} Player, {gens} Generator.");
             }
         }
         catch (JsonException ex)
         {
-            Console.WriteLine($"[HTTP] Bad JSON: {ex.Message}");
+            Console.WriteLine($"[HTTP] Bad JSON (entities): {ex.Message}");
+        }
+
+        Write(ctx, "OK");
+    }
+
+    // ===== /killer =====
+    private void HandleKiller(HttpListenerContext ctx)
+    {
+        string body;
+        using (var reader = new StreamReader(ctx.Request.InputStream, ctx.Request.ContentEncoding))
+            body = reader.ReadToEnd();
+
+        Console.WriteLine($"[HTTP] /killer ← {body.Length} bytes");
+
+        try
+        {
+            var data = JsonSerializer.Deserialize<KillerPanelData>(body, JsonOpts);
+            if (data != null)
+                _target.UpdateKillerPanel(data);
+        }
+        catch (JsonException ex)
+        {
+            Console.WriteLine($"[HTTP] Bad JSON (killer): {ex.Message}");
+            Console.WriteLine($"[HTTP] Raw body: {body}");
         }
 
         Write(ctx, "OK");

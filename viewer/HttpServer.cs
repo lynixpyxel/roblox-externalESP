@@ -56,18 +56,11 @@ public sealed class HttpServer
             catch { break; }
 
             try { Handle(ctx); }
-            catch (Exception ex)
-            {
-                Console.WriteLine($"[HTTP] Handler error: {ex.Message}");
-            }
-            finally
-            {
-                try { ctx.Response.Close(); } catch { }
-            }
+            catch (Exception ex) { Console.WriteLine($"[HTTP] Handler error: {ex.Message}"); }
+            finally { try { ctx.Response.Close(); } catch { } }
         }
     }
 
-    // ===== ROUTER =====
     private void Handle(HttpListenerContext ctx)
     {
         var req  = ctx.Request;
@@ -83,7 +76,6 @@ public sealed class HttpServer
         Write(ctx, "Not Found");
     }
 
-    // ===== /entities =====
     private void HandleEntities(HttpListenerContext ctx)
     {
         string body;
@@ -93,38 +85,23 @@ public sealed class HttpServer
         try
         {
             var list = JsonSerializer.Deserialize<List<SpriteEntity>>(body, JsonOpts);
-            if (list != null)
-            {
-                _target.UpdateEntities(list);
-
-                int players = list.FindAll(x => x.Type == "player").Count;
-                int gens    = list.FindAll(x => x.Type == "generator").Count;
-                if (gens > 0)
-                    Console.WriteLine($"[HTTP] Diterima: {players} Player, {gens} Generator.");
-            }
+            if (list != null) _target.UpdateEntities(list);
         }
-        catch (JsonException ex)
-        {
-            Console.WriteLine($"[HTTP] Bad JSON (entities): {ex.Message}");
-        }
+        catch (JsonException ex) { Console.WriteLine($"[HTTP] Bad JSON (entities): {ex.Message}"); }
 
         Write(ctx, "OK");
     }
 
-    // ===== /killer =====
     private void HandleKiller(HttpListenerContext ctx)
     {
         string body;
         using (var reader = new StreamReader(ctx.Request.InputStream, ctx.Request.ContentEncoding))
             body = reader.ReadToEnd();
 
-        Console.WriteLine($"[HTTP] /killer ← {body.Length} bytes");
-
         try
         {
             var data = JsonSerializer.Deserialize<KillerPanelData>(body, JsonOpts);
-            if (data != null)
-                _target.UpdateKillerPanel(data);
+            if (data != null) _target.UpdateKillerPanel(data);
         }
         catch (JsonException ex)
         {

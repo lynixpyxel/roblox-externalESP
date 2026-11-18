@@ -7,7 +7,6 @@ internal static class Program
     {
         ApplicationConfiguration.Initialize();
 
-        // Panel dibuat DULU agar overlay (yang di-show belakangan) berada di atasnya
         var killerPanel = new KillerPanelForm();
         killerPanel.Show();
 

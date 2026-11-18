@@ -1,4 +1,3 @@
-// VERSION: split-killer-panel-v2
 using System.Diagnostics;
 using System.Drawing.Drawing2D;
 using System.Runtime.InteropServices;
@@ -7,7 +6,6 @@ namespace EntityViewer;
 
 public class OverlayForm : Form
 {
-    // ===== Entity state =====
     private readonly List<SpriteEntity> _entities = new();
     private readonly object _lock = new();
     private readonly NotifyIcon _tray;
@@ -18,10 +16,8 @@ public class OverlayForm : Form
 
     private const float BoxAspect = 0.45f;
 
-    // ===== Killer panel delegate =====
     private readonly KillerPanelForm? _killerPanel;
 
-    // ===== Global Hotkey (F1) =====
     [DllImport("user32.dll", SetLastError = true)]
     private static extern bool RegisterHotKey(IntPtr hWnd, int id, uint fsModifiers, uint vk);
 
@@ -33,7 +29,6 @@ public class OverlayForm : Form
     private const uint MOD_NOREPEAT = 0x4000;
     private const uint VK_F1        = 0x70;
 
-    // ===== Constructor =====
     public OverlayForm(KillerPanelForm? killerPanel = null)
     {
         _killerPanel = killerPanel;
@@ -51,8 +46,7 @@ public class OverlayForm : Form
         var menu = new ContextMenuStrip();
         menu.Items.Add("Toggle Killer Panel (F1)", null, (_, _) =>
         {
-            if (_killerPanel != null)
-                _killerPanel.Visible = !_killerPanel.Visible;
+            if (_killerPanel != null) _killerPanel.Visible = !_killerPanel.Visible;
         });
         menu.Items.Add("Exit", null, (_, _) => Close());
 
@@ -88,7 +82,6 @@ public class OverlayForm : Form
     {
         base.OnHandleCreated(e);
         TryEnableStreamproof();
-
         bool ok = RegisterHotKey(Handle, HOTKEY_F1, MOD_NOREPEAT, VK_F1);
         Console.WriteLine($"[Overlay] RegisterHotKey(F1) → {ok} (err={Marshal.GetLastWin32Error()})");
     }
@@ -117,8 +110,7 @@ public class OverlayForm : Form
     {
         if (m.Msg == WM_HOTKEY && m.WParam.ToInt32() == HOTKEY_F1)
         {
-            if (_killerPanel != null)
-                _killerPanel.Visible = !_killerPanel.Visible;
+            if (_killerPanel != null) _killerPanel.Visible = !_killerPanel.Visible;
             return;
         }
         base.WndProc(ref m);
@@ -146,11 +138,7 @@ public class OverlayForm : Form
         if ((DateTime.UtcNow - _lastUpdateUtc).TotalMilliseconds > DataTimeoutMs)
         {
             bool had;
-            lock (_lock)
-            {
-                had = _entities.Count > 0;
-                _entities.Clear();
-            }
+            lock (_lock) { had = _entities.Count > 0; _entities.Clear(); }
             _lastUpdateUtc = DateTime.MinValue;
             if (had) InvalidateSafe();
         }
@@ -159,10 +147,7 @@ public class OverlayForm : Form
     private void InvalidateSafe()
     {
         if (IsHandleCreated && !IsDisposed)
-        {
-            try { BeginInvoke((Action)Invalidate); }
-            catch { }
-        }
+            try { BeginInvoke((Action)Invalidate); } catch { }
     }
 
     protected override void OnPaint(PaintEventArgs e)

@@ -30,8 +30,6 @@ public sealed class KillerPanelForm : Form
         ShowInTaskbar   = false;
         TopMost         = true;
         DoubleBuffered  = true;
-
-        // Transparency-key approach: pure black = transparan (acrylic tembus)
         BackColor       = Color.Black;
         TransparencyKey = Color.Black;
 
@@ -49,7 +47,7 @@ public sealed class KillerPanelForm : Form
         {
             var cp = base.CreateParams;
             cp.ExStyle |= Native.WS_EX_TOOLWINDOW
-                        | Native.WS_EX_TRANSPARENT      // click-through
+                        | Native.WS_EX_TRANSPARENT
                         | Native.WS_EX_TOPMOST
                         | WS_EX_NOACTIVATE;
             return cp;
@@ -100,32 +98,32 @@ public sealed class KillerPanelForm : Form
             try { BeginInvoke((Action)Invalidate); } catch { }
     }
 
-    // ===== Acrylic blur =====
+    // ===== Acrylic =====
     private enum AccentState
     {
-        ACCENT_DISABLED                   = 0,
-        ACCENT_ENABLE_GRADIENT            = 1,
+        ACCENT_DISABLED = 0,
+        ACCENT_ENABLE_GRADIENT = 1,
         ACCENT_ENABLE_TRANSPARENTGRADIENT = 2,
-        ACCENT_ENABLE_BLURBEHIND          = 3,
-        ACCENT_ENABLE_ACRYLICBLURBEHIND   = 4,   // Win10 1803+
-        ACCENT_INVALID_STATE              = 6,
+        ACCENT_ENABLE_BLURBEHIND = 3,
+        ACCENT_ENABLE_ACRYLICBLURBEHIND = 4,
+        ACCENT_INVALID_STATE = 6,
     }
 
     [StructLayout(LayoutKind.Sequential)]
     private struct AccentPolicy
     {
         public AccentState AccentState;
-        public int         AccentFlags;
-        public int         GradientColor;
-        public int         AnimationId;
+        public int AccentFlags;
+        public int GradientColor;
+        public int AnimationId;
     }
 
     [StructLayout(LayoutKind.Sequential)]
     private struct WindowCompositionAttributeData
     {
-        public int    Attribute;
+        public int Attribute;
         public IntPtr Data;
-        public int    SizeOfData;
+        public int SizeOfData;
     }
 
     [DllImport("user32.dll")]
@@ -138,8 +136,6 @@ public sealed class KillerPanelForm : Form
     {
         try
         {
-            // GradientColor = 0xAABBGGRR (alpha, blue, green, red)
-            // 0xAA1C1C20 → alpha 170 (66%), RGB(32, 28, 28) — cool dark gray
             var accent = new AccentPolicy
             {
                 AccentState   = AccentState.ACCENT_ENABLE_ACRYLICBLURBEHIND,
@@ -147,7 +143,6 @@ public sealed class KillerPanelForm : Form
                 GradientColor = unchecked((int)0xAA201C1C),
                 AnimationId   = 0,
             };
-
             int size = Marshal.SizeOf(accent);
             IntPtr ptr = Marshal.AllocHGlobal(size);
             try
@@ -155,17 +150,14 @@ public sealed class KillerPanelForm : Form
                 Marshal.StructureToPtr(accent, ptr, false);
                 var data = new WindowCompositionAttributeData
                 {
-                    Attribute  = WCA_ACCENT_POLICY,
-                    Data       = ptr,
+                    Attribute = WCA_ACCENT_POLICY,
+                    Data = ptr,
                     SizeOfData = size,
                 };
                 int hr = SetWindowCompositionAttribute(Handle, ref data);
-                Console.WriteLine($"[KillerPanel] Acrylic SetWindowCompositionAttribute → {hr}");
+                Console.WriteLine($"[KillerPanel] Acrylic → {hr}");
             }
-            finally
-            {
-                Marshal.FreeHGlobal(ptr);
-            }
+            finally { Marshal.FreeHGlobal(ptr); }
         }
         catch (Exception ex)
         {
@@ -173,7 +165,7 @@ public sealed class KillerPanelForm : Form
         }
     }
 
-    // ===== Resize to fit content =====
+    // ===== Layout calc =====
     private void ResizeToFit()
     {
         KillerPanelData? d;
@@ -189,9 +181,12 @@ public sealed class KillerPanelForm : Form
             int perkRows   = Math.Max(1, Math.Min(d.Perks.Count,     6));
             int statusRows = Math.Max(1, Math.Min(d.Status.Count,    4));
             int cdRows     = Math.Max(1, Math.Min(d.Cooldowns.Count, 8));
+            int rankRows   = CountRankRows(d);
+
             float total = PAD * 2
                         + (HEADER_H + 2f * ROW_H)
                         + (HEADER_H + 3f * ROW_H)
+                        + (rankRows > 0 ? (HEADER_H + rankRows * ROW_H + DIV_H) : 0f)
                         + (HEADER_H + perkRows   * ROW_H)
                         + (HEADER_H + statusRows * ROW_H)
                         + (HEADER_H + cdRows     * CD_ROW_H)
@@ -201,10 +196,25 @@ public sealed class KillerPanelForm : Form
         if (Height != h) Height = h;
     }
 
+    private static int CountRankRows(KillerPanelData d)
+    {
+        int n = 0;
+        if (d.PlayerLevel.HasValue || d.PlayerExp.HasValue) n++;
+        if (d.PlayerKillerMmr.HasValue || d.PlayerSurvivorMmr.HasValue) n++;
+        if (d.PlayerSelectedKillerElo.HasValue || d.PlayerSurvivorElo.HasValue) n++;
+        if (!string.IsNullOrEmpty(d.PlayerSelectedKiller)) n++;
+        if (d.PlayerRankedChange.HasValue) n++;
+        return n;
+    }
+
+    private static string FormatNumber(float n)
+    {
+        if (n >= 1_000_000) return (n / 1_000_000f).ToString("F1") + "M";
+        if (n >= 1_000)     return (n / 1_000f).ToString("F1") + "k";
+        return n.ToString("F0");
+    }
+
     // ===== Painting =====
-    // Note: kita TIDAK override OnPaintBackground — biarkan WinForms paint
-    // BackColor (hitam) di area kosong, sehingga TransparencyKey membuatnya
-    // transparan dan acrylic tembus.
     protected override void OnPaint(PaintEventArgs e)
     {
         base.OnPaint(e);
@@ -212,11 +222,8 @@ public sealed class KillerPanelForm : Form
         g.SmoothingMode     = SmoothingMode.AntiAlias;
         g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
 
-        // Outer glow (putih lembut)
         using (var glow = new Pen(Color.FromArgb(60, 255, 255, 255), 4f))
             g.DrawRectangle(glow, 2f, 2f, Width - 5f, Height - 5f);
-
-        // Border utama (putih semi-transparan)
         using (var bdr = new Pen(Color.FromArgb(180, 255, 255, 255), 1f))
             g.DrawRectangle(bdr, 0.5f, 0.5f, Width - 1f, Height - 1f);
 
@@ -233,10 +240,8 @@ public sealed class KillerPanelForm : Form
         using var fB = new Font("Segoe UI", 8f, FontStyle.Regular);
         using var bW = new SolidBrush(Color.White);
         using var bM = new SolidBrush(Color.FromArgb(160, 255, 255, 255));
-
-        g.DrawString("KILLER PANEL",     fH, bW, PAD, PAD);
-        g.DrawString("Menunggu data dari killer_collector.lua…",
-                     fB, bM, PAD, PAD + 20f);
+        g.DrawString("KILLER PANEL", fH, bW, PAD, PAD);
+        g.DrawString("Menunggu data dari entityviewer.lua…", fB, bM, PAD, PAD + 20f);
     }
 
     private void DrawContent(Graphics g, KillerPanelData d)
@@ -304,6 +309,74 @@ public sealed class KillerPanelForm : Form
         y += ROW_H;
         Divider();
 
+        // ===== RANK =====
+        int rankRows = CountRankRows(d);
+        if (rankRows > 0)
+        {
+            Section("RANK");
+
+            if (d.PlayerLevel.HasValue || d.PlayerExp.HasValue)
+            {
+                string lvText  = "Lv " + (d.PlayerLevel?.ToString("F0") ?? "?");
+                string expText = d.PlayerExp.HasValue ? "· EXP " + FormatNumber(d.PlayerExp.Value) : "";
+                using (var b = new SolidBrush(Color.White))
+                    g.DrawString(lvText, boldFont, b, x, y);
+                if (d.PlayerExp.HasValue)
+                {
+                    var lvSz = g.MeasureString(lvText + "  ", boldFont);
+                    using var b = new SolidBrush(Color.FromArgb(180, 255, 255, 255));
+                    g.DrawString(expText, smallFont, b, x + lvSz.Width, y + 2);
+                }
+                y += ROW_H;
+            }
+
+            if (d.PlayerKillerMmr.HasValue || d.PlayerSurvivorMmr.HasValue)
+            {
+                string row = "MMR   K " + (d.PlayerKillerMmr?.ToString("F0") ?? "—")
+                           + "   /   S " + (d.PlayerSurvivorMmr?.ToString("F0") ?? "—");
+                using var b = new SolidBrush(Color.White);
+                g.DrawString(row, bodyFont, b, x, y);
+                y += ROW_H;
+            }
+
+            if (d.PlayerSelectedKillerElo.HasValue || d.PlayerSurvivorElo.HasValue)
+            {
+                string row = "Elo   K " + (d.PlayerSelectedKillerElo?.ToString("F0") ?? "—")
+                           + "   /   S " + (d.PlayerSurvivorElo?.ToString("F0") ?? "—");
+                using var b = new SolidBrush(Color.White);
+                g.DrawString(row, bodyFont, b, x, y);
+                y += ROW_H;
+            }
+
+            if (!string.IsNullOrEmpty(d.PlayerSelectedKiller))
+            {
+                string row = "Main: " + d.PlayerSelectedKiller;
+                if (d.PlayerSelectedKillerMmr.HasValue)
+                    row += "   (" + d.PlayerSelectedKillerMmr.Value.ToString("F0") + ")";
+                using var b = new SolidBrush(Color.FromArgb(210, 255, 255, 255));
+                g.DrawString(row, bodyFont, b, x, y);
+                y += ROW_H;
+            }
+
+            if (d.PlayerRankedChange.HasValue)
+            {
+                string sign = d.PlayerRankedChange.Value >= 0 ? "+" : "";
+                string row = "Last: " + sign + d.PlayerRankedChange.Value.ToString("F0");
+                if (d.PlayerRankedAfter.HasValue)
+                    row += "   →   " + d.PlayerRankedAfter.Value.ToString("F0");
+                if (d.PlayerRankedPlaced == false)
+                    row += "   (not placed)";
+                Color c = d.PlayerRankedChange.Value >= 0
+                    ? Color.FromArgb(180, 255, 180)
+                    : Color.FromArgb(255, 180, 180);
+                using var b = new SolidBrush(c);
+                g.DrawString(row, bodyFont, b, x, y);
+                y += ROW_H;
+            }
+
+            Divider();
+        }
+
         // ===== PERKS =====
         Section("PERKS");
         if (d.Perks.Count == 0)
@@ -359,16 +432,14 @@ public sealed class KillerPanelForm : Form
             float barW = Width - PAD * 2;
             foreach (var c in d.Cooldowns.Take(8))
             {
-                // Track (putih redup)
                 using (var tr = new SolidBrush(Color.FromArgb(50, 255, 255, 255)))
                     g.FillRectangle(tr, x, y, barW, CD_ROW_H - 3f);
 
-                // Fill — nuansa putih monokrom
                 Color fillCol = c.Ready == true
-                    ? Color.FromArgb(235, 255, 255, 255)     // ready: putih terang
+                    ? Color.FromArgb(235, 255, 255, 255)
                     : (c.Remaining < 3f
-                        ? Color.FromArgb(170, 255, 255, 255) // hampir siap: abu terang
-                        : Color.FromArgb(100, 255, 255, 255)); // cooldown: abu
+                        ? Color.FromArgb(170, 255, 255, 255)
+                        : Color.FromArgb(100, 255, 255, 255));
 
                 float prog = Math.Clamp(c.Progress, 0f, 1f);
                 if (c.Ready == true) prog = 1f;
@@ -378,17 +449,14 @@ public sealed class KillerPanelForm : Form
                     g.FillRectangle(fill, x, y, barW * prog, CD_ROW_H - 3f);
                 }
 
-                // Nama skill (putih)
                 using (var tb = new SolidBrush(Color.White))
                     g.DrawString(c.Name, boldFont, tb, x + 4f, y + 2f);
 
-                // Sisa detik (putih, kanan)
                 using (var tb = new SolidBrush(Color.FromArgb(230, 255, 255, 255)))
                 {
                     var sz = g.MeasureString(c.Text, boldFont);
                     g.DrawString(c.Text, boldFont, tb, x + barW - sz.Width - 4f, y + 2f);
                 }
-
                 y += CD_ROW_H;
             }
         }
